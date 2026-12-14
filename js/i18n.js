@@ -19,9 +19,9 @@
       'fs.drawing': 'Drawing',
       'autoSize': 'Automatic size',
       'sizeMm': 'Size (mm, longest side)',
-      'rMin': 'Free radius at the center (mm)<small>the center barely turns; best left empty</small>',
+      'rMin': 'Free radius at the center (mm)<small>the center barely turns; no slots are placed there</small>',
       'autoDir': 'Automatic direction',
-      'dirDeg': 'Direction (°)<small>90 = drawing above the center, 270 = below</small>',
+      'dirDeg': 'Direction (°)<small>where the drawing goes from the center: 90 = above, 270 = below</small>',
       'autoOffset': 'Automatic offset',
       'offsetMm': 'Offset (mm)',
       'threshold': 'Black threshold (0-255)',
@@ -30,7 +30,7 @@
       'slotW': 'Slot width (mm)<small>what the pencil draws</small>',
       'gap': 'Minimum bridge (mm)<small>material between slots</small>',
       'maxLen': 'Maximum length per slot (mm)',
-      'maxPerPos': 'Max. slots per number<small>0 = no limit; 1 = like Dog Man (more positions)</small>',
+      'maxPerPos': 'Max. slots per number<small>0 = no limit; 1 = one number per slot, like the Doodle Discs (more positions)</small>',
       'advanced': 'Advanced',
       'fs.labels': 'Numbers and notches',
       'labelH': 'Number height next to slot (mm)',
@@ -74,7 +74,8 @@
         '<h3>Tips</h3>' +
         '<ul>' +
         '<li>Simple illustrations with an even stroke work best.</li>' +
-        '<li>Whatever sits near the center of the disc barely moves when it turns, so slots are hard to spread out there. That’s why the app moves the busiest part of the drawing away from the center.</li>' +
+        '<li>Whatever sits near the center of the disc barely moves when it turns, so slots are hard to spread out there. With everything on automatic, the app puts the center of the disc on an empty area of the drawing (the inside of a body, for instance), which lets the drawing be as large as the disc allows.</li>' +
+        '<li>A number with an arrow belongs to the slot the arrow points at: there was no room for it right next to the slot.</li>' +
         '<li>If some pieces don’t fit, shrink the drawing, increase the diameter, raise the free center radius or the attempts.</li>' +
         '<li>If the pencil doesn’t fit, increase the slot width; if bridges break, increase the minimum bridge.</li>' +
         '</ul>',
@@ -87,6 +88,7 @@
       'msg.failed': '{n} piece(s) of the drawing don’t fit without touching other slots (shown in red in the simulation). Try {maxHint}more attempts, another direction, a smaller drawing, a bigger disc or a smaller minimum bridge.',
       'msg.failedMaxHint': 'a higher max. slots per number, ',
       'msg.missing': '{n} slot(s) without a number next to them for lack of space (positions {list}).',
+      'msg.shared': '{n} slot(s) share a number beyond the maximum: they didn’t fit at any free position.',
       'msg.ok': 'Done: every slot fits and has its number.',
       'msg.saveFail': 'Couldn’t save the file ({code}).',
       'warn.shrunk': 'The drawing didn’t fit: it was reduced to {size} mm.',
@@ -121,9 +123,9 @@
       'fs.drawing': 'Dibujo',
       'autoSize': 'Tamaño automático',
       'sizeMm': 'Tamaño (mm, lado mayor)',
-      'rMin': 'Radio libre en el centro (mm)<small>el centro casi no gira; mejor dejarlo vacío</small>',
+      'rMin': 'Radio libre en el centro (mm)<small>el centro casi no gira; ahí no se ponen ranuras</small>',
       'autoDir': 'Dirección automática',
-      'dirDeg': 'Dirección (°)<small>90 = el dibujo queda arriba del centro, 270 = abajo</small>',
+      'dirDeg': 'Dirección (°)<small>hacia dónde va el dibujo desde el centro: 90 = arriba, 270 = abajo</small>',
       'autoOffset': 'Desplazamiento automático',
       'offsetMm': 'Desplazamiento (mm)',
       'threshold': 'Umbral de negro (0-255)',
@@ -132,7 +134,7 @@
       'slotW': 'Ancho de ranura (mm)<small>lo que dibuja el lápiz</small>',
       'gap': 'Puente mínimo (mm)<small>material entre ranuras</small>',
       'maxLen': 'Largo máximo por ranura (mm)',
-      'maxPerPos': 'Máx. ranuras por número<small>0 = sin límite; 1 = como el Dog Man (más posiciones)</small>',
+      'maxPerPos': 'Máx. ranuras por número<small>0 = sin límite; 1 = un número por ranura, como los Doodle Disc (más posiciones)</small>',
       'advanced': 'Avanzado',
       'fs.labels': 'Números y muescas',
       'labelH': 'Altura número junto a ranura (mm)',
@@ -176,7 +178,8 @@
         '<h3>Consejos</h3>' +
         '<ul>' +
         '<li>Las ilustraciones sencillas, de trazo uniforme, funcionan mejor.</li>' +
-        '<li>Lo que queda cerca del centro del disco casi no se mueve al girar, así que ahí cuesta repartir ranuras. Por eso la app aleja del centro la parte más cargada del dibujo.</li>' +
+        '<li>Lo que queda cerca del centro del disco casi no se mueve al girar, así que ahí cuesta repartir ranuras. Con todo en automático, la app pone el centro del disco sobre una zona vacía del dibujo (el interior de un cuerpo, por ejemplo), y así el dibujo puede ser tan grande como permita el disco.</li>' +
+        '<li>Un número con flecha pertenece a la ranura a la que apunta la flecha: no había sitio para ponerlo justo al lado.</li>' +
         '<li>Si aparecen trozos sin sitio, reduce el tamaño del dibujo, aumenta el diámetro, sube el radio libre del centro o los intentos.</li>' +
         '<li>Si el lápiz no entra, sube el ancho de ranura; si se rompen puentes, sube el puente mínimo.</li>' +
         '</ul>',
@@ -189,6 +192,7 @@
       'msg.failed': '{n} trozo(s) del dibujo no caben sin tocar otras ranuras (marcados en rojo en la simulación). Prueba con {maxHint}más intentos, otra dirección, un dibujo más pequeño, un disco más grande o un puente mínimo menor.',
       'msg.failedMaxHint': 'un máximo mayor de ranuras por número, ',
       'msg.missing': '{n} ranura(s) sin número al lado por falta de espacio (posiciones {list}).',
+      'msg.shared': '{n} ranura(s) comparten número por encima del máximo: no cabían en ninguna posición libre.',
       'msg.ok': 'Listo: todas las ranuras caben y tienen su número.',
       'msg.saveFail': 'No se pudo guardar el archivo ({code}).',
       'warn.shrunk': 'El dibujo no cabía: se redujo a {size} mm.',

@@ -105,10 +105,16 @@
     var body = boolOp(CT().ctDifference, disc, slots);
 
     // Numbers next to each slot (already placed by the layout)
-    var labels = [], missing = [];
+    var labels = [], missing = [], leaderStrokes = [], leaderW = p.leaderW || 0.6;
     lay.pieces.forEach(function (pc) {
       if (pc.label) labels.push({ txt: String(pc.pos), x: pc.label.x, y: pc.label.y, ang: pc.label.ang, h: p.labelH * (pc.label.scale || 1) });
       else missing.push(pc.pos);
+      // arrow from a number that sits away from its slot
+      if (pc.label && pc.label.leader) {
+        var f = pc.label.leader.from, t = pc.label.leader.to, a = Math.atan2(f[1] - t[1], f[0] - t[0]), hl = p.leaderHead || 1.5;
+        leaderStrokes.push({ pts: [f, t] });
+        leaderStrokes.push({ pts: [[t[0] + hl * Math.cos(a + 0.5), t[1] + hl * Math.sin(a + 0.5)], t, [t[0] + hl * Math.cos(a - 0.5), t[1] + hl * Math.sin(a - 0.5)]] });
+      }
     });
 
     // Rim notches and numbers
@@ -122,7 +128,7 @@
     var labelStrokes = [];
     labels.forEach(function (lb) { labelStrokes = labelStrokes.concat(textStrokes(lb.txt, lb.x, lb.y, lb.ang, lb.h, p.labelStroke)); });
 
-    var numbers = boolOp(CT().ctUnion, offsetStrokes(labelStrokes.concat(rimStrokes), p.labelStroke).concat(offsetStrokes(tickStrokes, p.tickW)));
+    var numbers = boolOp(CT().ctUnion, offsetStrokes(labelStrokes.concat(rimStrokes), p.labelStroke).concat(offsetStrokes(tickStrokes, p.tickW), leaderStrokes.length ? offsetStrokes(leaderStrokes, leaderW) : []));
     numbers = boolOp(CT().ctIntersection, numbers, body);
 
     // Reference frame (position 1): shallow groove on the top face
@@ -132,7 +138,7 @@
       var bb = [[drawingBBox[0] - m, drawingBBox[1] - m], [drawingBBox[2] + m, drawingBBox[1] - m], [drawingBBox[2] + m, drawingBBox[3] + m], [drawingBBox[0] - m, drawingBBox[3] + m]];
       var rp = bb.map(function (q) { return DDLayout.rot(q, -th); });
       frame = boolOp(CT().ctIntersection, offsetStrokes([{ closed: true, pts: rp }], p.frameW), [circlePath(R - 0.8, 360)]);
-      frame = boolOp(CT().ctDifference, frame, offsetStrokes(labelStrokes.concat(rimStrokes), p.labelStroke + 0.6));
+      frame = boolOp(CT().ctDifference, frame, offsetStrokes(labelStrokes.concat(rimStrokes), p.labelStroke + 0.6).concat(leaderStrokes.length ? offsetStrokes(leaderStrokes, leaderW + 0.6) : []));
     }
     return { R: R, disc: disc, slots: slots, body: body, numbers: numbers, frame: frame, labels: labels, missingLabels: missing };
   }

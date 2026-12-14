@@ -105,37 +105,10 @@
       vecKey = key;
     }
     if (!state.vec.polylines.length) { showMessages([{ cls: 'bad', key: 'msg.noLines' }]); return; }
-    function place(dir) {
-      return DDLayout.placeDrawing(state.vec.polylines, {
-        sizeMm: p.sizeMm, autoSize: p.autoSize, rMin: p.rMin, rMax: p.rMax, dirDeg: dir, offsetMm: p.offsetMm, slotW: p.slotW
-      });
-    }
-    var pd, lay;
-    if (p.autoDir) {
-      // Try the drawing above, below and to the sides of the center and keep the best layout:
-      // whatever is near the center barely moves when turning, so the busiest part should go farther out.
-      var best = null;
-      [90, 270, 0, 180].forEach(function (dir) {
-        var pdi = place(dir), li = DDLayout.layoutBest(pdi.polylines, p, p.tries);
-        var sc = li.score - pdi.sizeMm * 3;
-        if (!best || sc < best.sc) best = { sc: sc, dir: dir, pd: pdi, lay: li };
-      });
-      $('dirDeg').value = best.dir;
-      pd = best.pd; lay = best.lay;
-    } else {
-      pd = place(p.dirDeg);
-      lay = DDLayout.layoutBest(pd.polylines, p, p.tries);
-    }
-    if (p.autoSize) {
-      // If pieces or numbers don't fit, shrink the drawing a little and retry
-      var dirUsed = p.autoDir ? +$('dirDeg').value : p.dirDeg;
-      for (var shrink = 0; shrink < 4 && (lay.failed.length || lay.noLabel); shrink++) {
-        var pd2 = DDLayout.placeDrawing(state.vec.polylines, { sizeMm: pd.sizeMm - 1.5, autoSize: false, rMax: p.rMax, dirDeg: dirUsed, offsetMm: p.offsetMm, slotW: p.slotW });
-        var lay2 = DDLayout.layoutBest(pd2.polylines, p, p.tries);
-        if (lay2.score <= lay.score) { pd = pd2; lay = lay2; } else break;
-      }
-      $('sizeMm').value = pd.sizeMm;
-    }
+    // placement (size, direction, offset) and slot layout; see DDLayout.solve
+    var sol = DDLayout.solve(state.vec.polylines, p), pd = sol.pd, lay = sol.lay;
+    if (p.autoDir) $('dirDeg').value = sol.dir;
+    if (p.autoSize) $('sizeMm').value = pd.sizeMm;
     if (p.offsetMm == null) $('offsetMm').value = pd.offset.toFixed(1);
     pd.warn.forEach(function (w) { msgs.push({ cls: 'warn', key: w.key, vars: w.vars }); });
     if (!p.autoSize && pd.rMinActual < p.rMin) msgs.push({ cls: 'warn', key: 'msg.near', vars: { r: Math.max(0, pd.rMinActual).toFixed(1) } });
@@ -145,6 +118,7 @@
     state.result = { p: p, pd: pd, lay: lay, g: g, meshes: meshes };
 
     if (lay.failed.length) msgs.push({ cls: 'bad', key: 'msg.failed', vars: { n: lay.failed.length, maxHint: p.maxPerPos > 0 ? { key: 'msg.failedMaxHint' } : '' } });
+    if (lay.shared) msgs.push({ cls: 'warn', key: 'msg.shared', vars: { n: lay.shared } });
     if (g.missingLabels.length) msgs.push({ cls: 'warn', key: 'msg.missing', vars: { n: g.missingLabels.length, list: uniq(g.missingLabels).join(', ') } });
     if (!lay.failed.length && !g.missingLabels.length) msgs.push({ cls: 'ok', key: 'msg.ok' });
     showMessages(msgs);
