@@ -32,24 +32,36 @@
     // 9 with a straight stem (6 has a curved one): numbers are seen rotated, so they must not be a 6 upside down
     '9': [{ closed: true, pts: arc(0.3, 0.7, 0.3, 0.3, 0, 360, 28).slice(0, -1) }, { pts: [[0.6, 0.7], [0.6, 0.0]] }]
   };
-  var ADV = 0.6, SPACING = 0.32;
+  var ADV = 0.6, SPACING = 0.32, DOT_R = 0.28;   // dot radius, in stroke widths
+
+  // The number a text of digits reads as when seen upside down (6 <-> 9), or null if it isn't one
+  var FLIP = { '0': '0', '1': '1', '6': '9', '8': '8', '9': '6' };
+  function flipped(n) {
+    var s = String(n), out = '';
+    for (var i = s.length - 1; i >= 0; i--) { if (!(s[i] in FLIP)) return null; out += FLIP[s[i]]; }
+    return out[0] === '0' ? null : +out;
+  }
+  // True when n, upside down, reads as another number of a disc with `count` positions
+  function ambiguous(n, count) { var f = flipped(n); return f !== null && f !== +n && f <= count; }
 
   function textWidth(str, h, sw) { var hh = h - sw; return str.length * ADV * hh + (str.length - 1) * SPACING * hh + sw; }
 
-  // Strokes (centerlines) of a text centered at (cx,cy), rotated `ang` rad, total height h
-  function textStrokes(str, cx, cy, ang, h, sw) {
+  // Strokes (centerlines) of a text centered at (cx,cy), rotated `ang` rad, total height h.
+  // dotW: adds a dot after the last digit, on the baseline ("6." / "9."), to show which side is
+  // down; the whole text shrinks if needed to stay dotW wide.
+  function textStrokes(str, cx, cy, ang, h, sw, dotW) {
     var hh = h - sw, tw = str.length * ADV * hh + (str.length - 1) * SPACING * hh;
-    var c = Math.cos(ang), s = Math.sin(ang), out = [];
+    var r = DOT_R * sw, full = dotW ? tw + 1.5 * sw + 2 * r : tw, k = dotW ? Math.min(1, (dotW - sw) / full) : 1;
+    var c = Math.cos(ang), s = Math.sin(ang), out = [], oy = -hh / 2;
+    function place(x, y) { x *= k; y *= k; return [cx + c * x - s * y, cy + s * x + c * y]; }
     for (var i = 0; i < str.length; i++) {
       var g = GLYPHS[str[i]]; if (!g) continue;
-      var ox = -tw / 2 + i * (ADV + SPACING) * hh, oy = -hh / 2;
+      var ox = -full / 2 + i * (ADV + SPACING) * hh;
       g.forEach(function (st) {
-        out.push({ closed: !!st.closed, pts: st.pts.map(function (p) {
-          var x = ox + p[0] * hh, y = oy + p[1] * hh;
-          return [cx + c * x - s * y, cy + s * x + c * y];
-        }) });
+        out.push({ closed: !!st.closed, pts: st.pts.map(function (p) { return place(ox + p[0] * hh, oy + p[1] * hh); }) });
       });
     }
+    if (dotW) out.push({ closed: true, pts: arc(full / 2 - r, oy + r, r, r, 0, 360, 12).slice(0, -1).map(function (p) { return place(p[0], p[1]); }) });
     return out;
   }
 
@@ -105,9 +117,14 @@
     var body = boolOp(CT().ctDifference, disc, slots);
 
     // Numbers next to each slot (already placed by the layout)
-    var labels = [], missing = [], leaderStrokes = [], leaderW = p.leaderW || 0.6;
+    var labels = [], missing = [], leaderStrokes = [], leaderW = p.leaderW || 0.6, count = lay.positions.length;
+    // 6, 9 and any other number that reads as another one upside down get a dot; it uses the
+    // room the layout keeps for two digits
+    function numStrokes(n, x, y, ang, h) {
+      return textStrokes(String(n), x, y, ang, h, p.labelStroke, ambiguous(n, count) ? textWidth('88', h, p.labelStroke) : 0);
+    }
     lay.pieces.forEach(function (pc) {
-      if (pc.label) labels.push({ txt: String(pc.pos), x: pc.label.x, y: pc.label.y, ang: pc.label.ang, h: p.labelH * (pc.label.scale || 1) });
+      if (pc.label) labels.push({ n: pc.pos, x: pc.label.x, y: pc.label.y, ang: pc.label.ang, h: p.labelH * (pc.label.scale || 1) });
       else missing.push(pc.pos);
       // arrow from a number that sits away from its slot
       if (pc.label && pc.label.leader) {
@@ -123,10 +140,10 @@
       var a = ps.tickDeg * D2R, u = [Math.cos(a), Math.sin(a)];
       tickStrokes.push({ pts: [[u[0] * (R - p.tickLen - 0.6), u[1] * (R - p.tickLen - 0.6)], [u[0] * (R - 0.9), u[1] * (R - 0.9)]] });
       var rn = R - p.tickLen - 1.4 - p.rimNumH / 2;
-      rimStrokes = rimStrokes.concat(textStrokes(String(ps.n), u[0] * rn, u[1] * rn, -ps.theta * D2R, p.rimNumH, p.labelStroke));
+      rimStrokes = rimStrokes.concat(numStrokes(ps.n, u[0] * rn, u[1] * rn, -ps.theta * D2R, p.rimNumH));
     });
     var labelStrokes = [];
-    labels.forEach(function (lb) { labelStrokes = labelStrokes.concat(textStrokes(lb.txt, lb.x, lb.y, lb.ang, lb.h, p.labelStroke)); });
+    labels.forEach(function (lb) { labelStrokes = labelStrokes.concat(numStrokes(lb.n, lb.x, lb.y, lb.ang, lb.h)); });
 
     var numbers = boolOp(CT().ctUnion, offsetStrokes(labelStrokes.concat(rimStrokes), p.labelStroke).concat(offsetStrokes(tickStrokes, p.tickW), leaderStrokes.length ? offsetStrokes(leaderStrokes, leaderW) : []));
     numbers = boolOp(CT().ctIntersection, numbers, body);
