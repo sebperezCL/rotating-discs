@@ -30,7 +30,7 @@ La interfaz está en inglés y español. Sigue el idioma del navegador y se pued
 
 Medidas por defecto tomadas del modelo [Dog Man de MakerWorld](https://makerworld.com/en/models/1809617-doodle-disc-22-dog-man#profileId-1930373) (120 mm, cuerpo 0,8 mm, números en relieve 0,32 mm, ranuras de 1,25 mm): aquí 120 mm, cuerpo 0,84 mm (cuadra con capas de 0,2 + 0,16), números 0,32 mm, ranuras 1,3 mm, puente 1,5 mm.
 
-Los números miden 4 mm de alto con trazo de 0,9 mm (dos líneas de una boquilla de 0,4 mm) para que se lean bien impresos. El 1 lleva base y el 9 tiene el palo recto, así que ningún número se confunde con otro dado vuelta. Cada número queda al menos 1,5 mm («Holgura de los números») más lejos de las otras ranuras que de la suya, para que se vea claro a cuál pertenece. Si no hay sitio junto a la ranura, el número va en una zona libre cercana con una flecha que apunta a su ranura; como último recurso se usa un número algo más pequeño.
+Los números miden 4 mm de alto con trazo de 0,9 mm (dos líneas de una boquilla de 0,4 mm) para que se lean bien impresos. El 1 lleva base y el 9 tiene el palo recto, y un número que dado vuelta se leería como otro (el 6 y el 9; en discos con más de 60 posiciones también pares como 16 y 91) lleva un punto abajo a la derecha, como en las fichas de los juegos, para que se vea cuál es su lado de abajo. Cada número queda al menos 1,5 mm («Holgura de los números») más lejos de las otras ranuras que de la suya, para que se vea claro a cuál pertenece. Si no hay sitio junto a la ranura, el número va en una zona libre cercana con una flecha que apunta a su ranura; como último recurso se usa un número algo más pequeño.
 
 ## Convenciones
 
