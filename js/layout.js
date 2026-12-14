@@ -12,6 +12,7 @@
   'use strict';
   var D2R = Math.PI / 180;
   var LABEL_SMALL = 0.8;   // scale of the fallback number when a full-size one doesn't fit
+  var LEADER_DIST = [6.5, 9, 12, 15.5, 20, 25];   // how far (mm) a number with an arrow may sit from its slot
 
   function plen(p) { var s = 0; for (var i = 1; i < p.length; i++) s += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return s; }
   function rot(p, a) { var c = Math.cos(a), s = Math.sin(a); return [c * p[0] - s * p[1], s * p[0] + c * p[1]]; }
@@ -160,6 +161,10 @@
     return out;
   };
   Occ.prototype.boxFree = function (cx, cy, ang, bw, bh, rLimit, extraOk) {
+    // quick reject on the center and the corners before sampling the whole box
+    var c0 = Math.cos(ang) / 2, s0 = Math.sin(ang) / 2;
+    if (this.get(cx, cy) || this.get(cx + c0 * bw - s0 * bh, cy + s0 * bw + c0 * bh) || this.get(cx - c0 * bw - s0 * bh, cy - s0 * bw + c0 * bh) ||
+      this.get(cx + c0 * bw + s0 * bh, cy + s0 * bw - c0 * bh) || this.get(cx - c0 * bw + s0 * bh, cy - s0 * bw - c0 * bh)) return false;
     var P = this.boxPoints(cx, cy, ang, bw, bh);
     for (var i = 0; i < P.length; i++) {
       var x = P[i][0], y = P[i][1];
@@ -201,9 +206,10 @@
       return m;
     }
     var scaleFix = 1, warn = [];   // warnings as { key, vars }, translated by the interface
-    var r0 = maxR(0) + p.slotW / 2;
-    if (r0 > p.rMax) {
-      scaleFix = (p.rMax - p.slotW / 2) / maxR(0);
+    // too big to fit anywhere? (an explicit offset can fit a drawing that wouldn't fit centered)
+    var mr0 = p.offsetMm != null ? Math.min(maxR(0), maxR(p.offsetMm)) : maxR(0);
+    if (mr0 + p.slotW / 2 > p.rMax + 1e-6) {
+      scaleFix = (p.rMax - p.slotW / 2) / mr0;
       base = base.map(function (pl) { return pl.map(function (q) { return [q[0] * scaleFix, q[1] * scaleFix]; }); });
       warn.push({ key: 'warn.shrunk', vars: { size: (size * scaleFix).toFixed(1) } });
     }
@@ -224,6 +230,59 @@
       polylines: placed, offset: d, sizeMm: size * scaleFix, warn: warn, rMinActual: rMinActual,
       bbox: [u[0] * d - bw / 2, u[1] * d - bh / 2, u[0] * d + bw / 2, u[1] * d + bh / 2]
     };
+  }
+
+  /**
+   * Automatic placement: looks for where the disc center can sit (anywhere, also inside a
+   * blank area of the drawing) so that every stroke stays in the ring [rMin, rMax] at the
+   * largest possible size. Returns up to `max` distinct candidates, largest first, as
+   * { sizeMm, dirDeg, offsetMm } ready for placeDrawing.
+   * p: { rMin, rMax, slotW }
+   */
+  function autoPlacements(polylines, p, max) {
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, pts = [];
+    polylines.forEach(function (pl) { pl.forEach(function (q) { minX = Math.min(minX, q[0]); maxX = Math.max(maxX, q[0]); minY = Math.min(minY, q[1]); maxY = Math.max(maxY, q[1]); }); });
+    var w = maxX - minX, h = maxY - minY, side = Math.max(w, h, 1e-9), cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    polylines.forEach(function (pl) { resample(pl, side / 250).forEach(function (q) { pts.push(q[0], q[1]); }); });
+    var rIn = p.rMin + p.slotW / 2, rOut = p.rMax - p.slotW / 2;
+    // largest size (mm) with the disc center at image point (x, y); 0 if the center isn't free enough
+    function sizeAt(x, y) {
+      var dmax = 0, dmin = Infinity;
+      for (var i = 0; i < pts.length; i += 2) {
+        var d = (pts[i] - x) * (pts[i] - x) + (pts[i + 1] - y) * (pts[i + 1] - y);
+        if (d > dmax) dmax = d;
+        if (d < dmin) dmin = d;
+      }
+      dmax = Math.sqrt(dmax); dmin = Math.sqrt(dmin);
+      return rIn * dmax <= rOut * dmin ? rOut / dmax * side : 0;
+    }
+    var n = 56, step = 1.6 * side / n, cells = [];
+    for (var j = 0; j <= n; j++) for (var i = 0; i <= n; i++) {
+      var x = cx - 0.8 * side + i * step, y = cy - 0.8 * side + j * step, s = sizeAt(x, y);
+      if (s > 0) cells.push({ x: x, y: y, s: s });
+    }
+    cells.sort(function (a, b) { return b.s - a.s; });
+    var out = [];
+    for (var k = 0; k < cells.length && out.length < (max || 3); k++) {
+      var c = cells[k];
+      if (out.some(function (o) { return Math.hypot(o.x - c.x, o.y - c.y) < 0.2 * side; })) continue;
+      // refine around the cell
+      for (var st = step / 2; st > step / 40; st /= 2) {
+        var moved = true;
+        while (moved) {
+          moved = false;
+          [[st, 0], [-st, 0], [0, st], [0, -st]].forEach(function (d) {
+            var s2 = sizeAt(c.x + d[0], c.y + d[1]);
+            if (s2 > c.s) { c = { x: c.x + d[0], y: c.y + d[1], s: s2 }; moved = true; }
+          });
+        }
+      }
+      out.push(c);
+    }
+    return out.map(function (c) {
+      var sc = c.s / side, dx = (cx - c.x) * sc, dy = (c.y - cy) * sc;   // where the drawing's center lands (y up)
+      return { sizeMm: Math.floor(c.s * 2 - 0.02) / 2, dirDeg: Math.round(((Math.atan2(dy, dx) / D2R) + 360) % 360 * 10) / 10, offsetMm: Math.round(Math.hypot(dx, dy) * 100) / 100 };
+    });
   }
 
   /**
@@ -271,8 +330,17 @@
     });
     pieces.sort(function (a, b) { return b.len - a.len; });
 
-    var grid = new Grid(minD), used = [], nA = Math.round(360 / p.angleStep);
-    var R = p.diameter / 2, rLab = R - p.rimZone, lm = p.slotW / 2 + p.labelMargin;
+    var grid = new Grid(minD), used = [], angles = [];
+    var maxPer = p.maxPerPos > 0 ? p.maxPerPos : Infinity, fineAngles = [];
+    for (var kA = 0, nA = Math.round(360 / p.angleStep); kA < nA; kA++) fineAngles.push(kA * p.angleStep);
+    if (maxPer < Infinity) {
+      // few slots per number means many positions: a regular grid uses every spot on the rim
+      // (freely chosen angles leave gaps too narrow for another notch)
+      var nL = Math.max(1, Math.floor(360 / p.minSepDeg + 1e-9));
+      for (var kL = 0; kL < nL; kL++) angles.push(kL * 360 / nL);
+    } else angles = fineAngles;
+    var lw = p.leaderW || 0.6;
+    var R = p.diameter / 2, rLab = R - p.rimZone, slotEdge = p.slotW / 2, lm = slotEdge + p.labelMargin;
     var occSlot = new Occ(R, 0.25), occLab = new Occ(R, 0.25);
     // occFar: other slots and numbers with a wide margin, so a number clearly belongs to its own slot
     var clear = p.labelClear || 0, occFar = new Occ(R, 0.25);
@@ -292,9 +360,12 @@
     }
     // Looks for a spot for the number next to the slot (rotated to read upright
     // when that position is at the top).
-    // pass 0: clear of other slots; 1: anywhere free; 2: last resort, a smaller number (LABEL_SMALL)
+    // pass 'clear': next to its slot and clear of the others; 'leader': farther away, in a free
+    // area, with an arrow to the slot; 'near': anywhere free next to it; 'small': last resort,
+    // a smaller number (LABEL_SMALL)
     function findLabel(S, th, pass) {
-      var strict = pass === 0, sc = pass === 2 ? LABEL_SMALL : 1, bw = lbw * sc, bh = lbh * sc;
+      if (pass === 'leader') return findLeader(S, th);
+      var strict = pass === 'clear', sc = pass === 'small' ? LABEL_SMALL : 1, bw = lbw * sc, bh = lbh * sc;
       var ang = -th * D2R, ax = [Math.cos(ang), Math.sin(ang)], ay = [-Math.sin(ang), Math.cos(ang)];
       var L = S.length, cands = [], idxs = [];
       for (var j = 0; j < L; j += 2) idxs.push(j);
@@ -309,7 +380,7 @@
         }
         normals.forEach(function (n) {
           var ext = Math.abs(n[0] * ax[0] + n[1] * ax[1]) * bw / 2 + Math.abs(n[0] * ay[0] + n[1] * ay[1]) * bh / 2;
-          (strict ? [0, 0.4] : [0, 0.7, 1.6, 2.8]).forEach(function (extra) {
+          (strict ? [0, 0.4, 1] : [0, 0.7, 1.6, 2.8]).forEach(function (extra) {
             var d = lm + ext + 0.15 + extra;
             cands.push({ x: S[i][0] + n[0] * d, y: S[i][1] + n[1] * d, cost: Math.abs(i - (L - 1) / 2) * 0.35 * 0.3 + extra * 2 });
           });
@@ -324,30 +395,76 @@
       }
       return null;
     }
-    var id = 0, noLabel = 0, unclear = 0, perPos = {};
-    var maxPer = p.maxPerPos > 0 ? p.maxPerPos : Infinity;
+    // A number away from its slot, in an area clear of everything, joined to the slot by an arrow
+    function findLeader(S, th) {
+      var ang = -th * D2R, L = S.length, own = new Grid(2 * (lm + clear));
+      S.forEach(function (q) { own.add(q[0], q[1], 0); });
+      var anchors = [], nAn = Math.min(L, 7);
+      for (var a = 0; a < nAn; a++) anchors.push(nAn === 1 ? 0 : Math.round(a * (L - 1) / (nAn - 1)));
+      // middle of the slot first
+      anchors.sort(function (u, v) { return Math.abs(u - (L - 1) / 2) - Math.abs(v - (L - 1) / 2); });
+      var hd = slotEdge + 0.5;   // the arrow tip stops this far from the slot centerline
+      for (var di = 0; di < LEADER_DIST.length; di++) for (var ai = 0; ai < anchors.length; ai++) {
+        var i = anchors[ai], q = S[i], pa = S[Math.max(0, i - 1)], pb = S[Math.min(L - 1, i + 1)];
+        var tx = pb[0] - pa[0], ty = pb[1] - pa[1], tl = Math.hypot(tx, ty), base = tl < 1e-9 ? 0 : Math.atan2(tx, -ty);
+        var offs = tl < 1e-9 ? [0, 45, 90, 135, 180, 225, 270, 315] : [0, 180, 30, -30, 150, 210, 60, -60, 120, 240];
+        if (tl >= 1e-9 && (i === 0 || i === L - 1)) offs = offs.concat(i === 0 ? [90, 125, 55] : [-90, -125, -55]);   // beyond the end
+        for (var oi = 0; oi < offs.length; oi++) {
+          var da = base + offs[oi] * D2R, dx = Math.cos(da), dy = Math.sin(da), D = LEADER_DIST[di];
+          var cx = q[0] + dx * D, cy = q[1] + dy * D;
+          if (!occFar.boxFree(cx, cy, ang, lbw, lbh, rLab, function (x, y) { return !own.near(x, y, lm + clear); })) continue;
+          // the arrow runs from the edge of the number's box to the slot
+          var ux = dx * Math.cos(ang) + dy * Math.sin(ang), uy = -dx * Math.sin(ang) + dy * Math.cos(ang);
+          var exit = Math.min(lbw / 2 / Math.max(Math.abs(ux), 1e-9), lbh / 2 / Math.max(Math.abs(uy), 1e-9)) + 0.2;
+          var len = D - exit - hd;
+          if (len < 2) continue;
+          var okLine = true;
+          for (var t = 0; t <= len && okLine; t += 0.3) {
+            var x = q[0] + dx * (hd + t), y = q[1] + dy * (hd + t);
+            if (occSlot.get(x, y) || (t > 1.2 && own.near(x, y, lm))) okLine = false;
+          }
+          if (!okLine) continue;
+          return {
+            x: cx, y: cy, ang: ang, clear: true, scale: 1, w: lbw, h: lbh,
+            leader: { from: [q[0] + dx * (D - exit), q[1] + dy * (D - exit)], to: [q[0] + dx * hd, q[1] + dy * hd] }
+          };
+        }
+      }
+      return null;
+    }
+    var id = 0, noLabel = 0, unclear = 0, leaders = 0, small = 0, shared = 0, perPos = {};
+    var PASSES = clear > 0 ? ['clear', 'leader', 'near', 'small'] : ['near', 'leader', 'small'];
+    var PASS_MAX = { clear: 60, leader: 16, near: 60, small: Infinity };
     while (queue2.length) {
-      var pc = queue2.shift(), cands = [];
-      for (var k = 0; k < nA; k++) {
-        var th = k * p.angleStep, nearest = 360, isUsed = false;
-        for (var u = 0; u < used.length; u++) { var ad = angDist(th, used[u]); if (ad < 1e-9) isUsed = true; nearest = Math.min(nearest, ad); }
-        if (!isUsed && nearest < p.minSepDeg - 1e-9) continue;
-        if (isUsed && (perPos[th] || 0) >= maxPer) continue;
-        var S = rotS(pc, th);
-        if (!fits(S, minD)) continue;
-        var room = (fits(S, minD * 1.6) ? 1 : 0) + (fits(S, minD * 2.5) ? 1 : 0);
-        var score = p.strategy === 'tight' ? -room : p.strategy === 'spread' ? nearest / 30 : room;
-        if (isUsed) score += p.reuseBonus;
-        else score += Math.min(nearest, 30) / 300;
-        if (p.jitter) score += p.rand() * p.jitter;
-        cands.push({ th: th, S: S, score: score });
+      var pc = queue2.shift(), cands = [], k, triedFine = false;
+      // When every position already holds its maximum, the limit gives way one slot at a time:
+      // sharing a number is better than leaving part of the drawing out
+      for (var limit = maxPer; !cands.length && limit <= maxPer + 3; limit++) {
+        // before sharing, any free angle between the grid positions is worth a try
+        var fine = maxPer < Infinity && limit === maxPer + 1 && !triedFine, pool = fine ? fineAngles : angles;
+        if (fine) { triedFine = true; limit--; }
+        for (k = 0; k < pool.length; k++) {
+          var th = pool[k], nearest = 360, isUsed = false;
+          for (var u = 0; u < used.length; u++) { var ad = angDist(th, used[u]); if (ad < 1e-9) isUsed = true; nearest = Math.min(nearest, ad); }
+          if (!isUsed && nearest < p.minSepDeg - 1e-9) continue;
+          if (isUsed && (fine || (perPos[th] || 0) >= limit)) continue;
+          var S = rotS(pc, th);
+          if (!fits(S, minD)) continue;
+          var room = (fits(S, minD * 1.6) ? 1 : 0) + (fits(S, minD * 2.5) ? 1 : 0);
+          var score = p.strategy === 'tight' ? -room : p.strategy === 'spread' ? nearest / 30 : room;
+          if (isUsed) score += limit > maxPer ? -(perPos[th] || 0) : p.reuseBonus;   // over the limit: the least loaded first
+          else score += Math.min(nearest, 30) / 300;
+          if (p.jitter) score += p.rand() * p.jitter;
+          cands.push({ th: th, S: S, score: score, over: !fine && limit > maxPer });
+        }
+        if (maxPer === Infinity) break;
       }
       cands.sort(function (a, b) { return b.score - a.score; });
       // Prefer a rotation where the number sits clearly apart from other slots; otherwise any spot
       var chosen = null, lab = null;
-      for (var pass = clear > 0 ? 0 : 1; pass < 3 && !chosen; pass++) {
-        for (k = 0; k < cands.length && (pass === 2 || k < 60); k++) {
-          lab = findLabel(cands[k].S, cands[k].th, pass);
+      for (var pi = 0; pi < PASSES.length && !chosen; pi++) {
+        for (k = 0; k < cands.length && k < PASS_MAX[PASSES[pi]]; k++) {
+          lab = findLabel(cands[k].S, cands[k].th, PASSES[pi]);
           if (lab) { chosen = cands[k]; break; }
         }
       }
@@ -365,6 +482,7 @@
       }
       if (used.indexOf(chosen.th) < 0) used.push(chosen.th);
       perPos[chosen.th] = (perPos[chosen.th] || 0) + 1;
+      if (chosen.over) shared++;
       var a = -chosen.th * D2R, c = Math.cos(a), s = Math.sin(a);
       pc.theta = chosen.th; pc.id = id++; pc.label = lab;
       pc.disc = pc.pts.map(function (q) { return [c * q[0] - s * q[1], s * q[0] + c * q[1]]; });
@@ -375,7 +493,16 @@
         occLab.markBox(lab.x, lab.y, lab.ang, lab.w + 2 * lmL, lab.h + 2 * lmL);
         occSlot.markBox(lab.x, lab.y, lab.ang, lab.w + 0.6, lab.h + 0.6);
         occFar.markBox(lab.x, lab.y, lab.ang, lab.w + 2 * clear, lab.h + 2 * clear);
+        if (lab.leader) {
+          var lf = lab.leader.from, lt = lab.leader.to, ll = Math.hypot(lt[0] - lf[0], lt[1] - lf[1]);
+          for (var tt = 0; tt <= ll; tt += 0.25) {
+            var lx = lf[0] + (lt[0] - lf[0]) * tt / ll, ly = lf[1] + (lt[1] - lf[1]) * tt / ll;
+            occLab.markDisk(lx, ly, lw / 2 + lm); occSlot.markDisk(lx, ly, lw / 2 + 0.3); occFar.markDisk(lx, ly, lw / 2 + 0.3 + clear / 2);
+          }
+          leaders++;
+        }
         if (!lab.clear) unclear++;
+        if (lab.scale < 1) small++;
       }
       placedList.push(pc);
     }
@@ -401,7 +528,7 @@
     var byTheta = {};
     positions.forEach(function (ps) { byTheta[ps.theta] = ps.n; });
     placedList.forEach(function (pc) { pc.pos = byTheta[pc.theta]; });
-    return { pieces: placedList, positions: positions, failed: failed, noLabel: noLabel, unclear: unclear };
+    return { pieces: placedList, positions: positions, failed: failed, noLabel: noLabel, unclear: unclear, leaders: leaders, small: small, shared: shared };
   }
 
   // Several passes with small variations; keeps the best one
@@ -413,11 +540,53 @@
       var q = Object.assign({}, p, { rand: rand, jitter: t < 3 ? 0 : 0.8, strategy: strat });
       var r = layout(polylines, q);
       var failLen = r.failed.reduce(function (a, f) { return a + f.len + 1; }, 0);
-      r.score = failLen * 1000 + r.noLabel * 20 + r.unclear * 3 + r.positions.length;
+      r.score = failLen * 1000 + r.noLabel * 20 + r.small * 4 + r.unclear * 3 + r.leaders + r.shared * 2 + r.positions.length;
       r.strategy = strat;
       if (!best || r.score < best.score) best = r;
     }
     return best;
+  }
+
+  /**
+   * Whole pipeline: places the drawing, lays out the slots and keeps the best combination.
+   * p: the app's parameters (autoSize, autoDir, offsetMm == null for automatic offset, sizeMm, dirDeg, ...)
+   * Returns { pd, lay, dir }.
+   */
+  function solve(polylines, p) {
+    function placeAt(o) {
+      return placeDrawing(polylines, { sizeMm: o.sizeMm, autoSize: false, rMin: p.rMin, rMax: p.rMax, dirDeg: o.dirDeg, offsetMm: o.offsetMm, slotW: p.slotW });
+    }
+    function placeDir(dir) {
+      return placeDrawing(polylines, { sizeMm: p.sizeMm, autoSize: p.autoSize, rMin: p.rMin, rMax: p.rMax, dirDeg: dir, offsetMm: p.offsetMm, slotW: p.slotW });
+    }
+    var options = [], free = p.autoSize && p.autoDir && p.offsetMm == null;
+    if (free) {
+      // Everything automatic: the disc center may sit in any blank area of the drawing,
+      // which allows a much larger drawing than keeping it to one side of the center
+      options = autoPlacements(polylines, p, 3).map(function (c) { return { dir: c.dirDeg, pd: placeAt(c), pinned: true }; });
+    }
+    if (!options.length) {
+      // Above, below and to the sides of the center
+      options = (p.autoDir ? [90, 270, 0, 180] : [p.dirDeg]).map(function (dir) { return { dir: dir, pd: placeDir(dir), pinned: p.offsetMm != null }; });
+    }
+    var best = null;
+    options.forEach(function (o) {
+      o.lay = layoutBest(o.pd.polylines, p, p.tries);
+      o.sc = o.lay.score - o.pd.sizeMm * 3;
+      if (!best || o.sc < best.sc) best = o;
+    });
+    var pd = best.pd, lay = best.lay;
+    if (p.autoSize) {
+      // If pieces or numbers don't fit, shrink the drawing a little and retry
+      for (var shrink = 0; shrink < 4 && (lay.failed.length || lay.noLabel); shrink++) {
+        var size2 = pd.sizeMm - 1.5;
+        // a pinned center stays on the same spot of the drawing
+        var pd2 = placeAt({ sizeMm: size2, dirDeg: best.dir, offsetMm: !best.pinned ? null : free ? pd.offset * size2 / pd.sizeMm : p.offsetMm });
+        var lay2 = layoutBest(pd2.polylines, p, p.tries);
+        if (lay2.score <= lay.score) { pd = pd2; lay = lay2; } else break;
+      }
+    }
+    return { pd: pd, lay: lay, dir: best.dir };
   }
 
   // Builds the "image" left on the paper after drawing every position (for checking)
@@ -429,7 +598,7 @@
     });
   }
 
-  var api = { placeDrawing: placeDrawing, layout: layout, layoutBest: layoutBest, reconstruct: reconstruct, resample: resample, plen: plen, rot: rot };
+  var api = { placeDrawing: placeDrawing, autoPlacements: autoPlacements, solve: solve, layout: layout, layoutBest: layoutBest, reconstruct: reconstruct, resample: resample, plen: plen, rot: rot };
   root.DDLayout = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
